@@ -1,0 +1,21 @@
+# Build directories
+/build/
+/cmake-build-*/
+
+# Compilation artifacts
+*.o
+*.a
+*.so
+
+# IDE and editor settings
+/.idea/
+/.vscode/
+/.cache/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# System files
+.DS_Store
+Thumbs.db
