@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <vector>
+#include <unordered_map>
 
 
 namespace strata::detail {
@@ -19,9 +20,12 @@ namespace strata {
     private:
         Str table_name_;
         std::vector<std::unique_ptr<detail::Column>> table_columns_;
+        std::unordered_map<Str, detail::Column*> column_index_;
+
+        void add_column_impl(std::unique_ptr<detail::Column> column);
+        const detail::Column& find_column(const Str& column_name) const;
 
     public:
-
         explicit Table(const Str& table_name);
 
         ~Table();
@@ -33,6 +37,9 @@ namespace strata {
         Table(Table&&) noexcept;
         Table& operator=(Table&&) noexcept;
 
+        void add_column(const Str& name, const StorageInt& data);
+        void add_column(const Str& name, const StorageFloat& data);
+        void add_column(const Str& name, const StorageStr& data);
+        void add_column(const Str& name, const StorageBool& data);
     };
-
 }

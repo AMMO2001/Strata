@@ -11,11 +11,15 @@ Strata/
 │       ├── table.hpp
 │       └── types.hpp
 ├── pics/
-│   └── STRATA_LOGO.png
+│   ├── STRATA_LOGO.png
+│   └── Structure INFO.png
 ├── src/
 │   ├── about.cpp
-│   └── column.hpp
+│   ├── column.hpp
+│   └── table.cpp
 ├── .clangd
+├── .gitignore
+├── AGENTS.md
 ├── CMakeLists.txt
 └── struct_generator.py
 ```
