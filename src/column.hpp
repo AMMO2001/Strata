@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <utility>
 #include <variant>
+#include <sstream>
 
 
 namespace strata::detail {
@@ -17,7 +18,6 @@ namespace strata::detail {
         StorageStr,
         StorageBool
     >;
-
 
     class Column {
     private:
@@ -52,10 +52,12 @@ namespace strata::detail {
             throw std::logic_error("Invalid column storage state");
         }
 
+        // Get column name
         const Str& get_name() const {
             return this->column_name_;
         }
 
+        // Get column size
         std::size_t size_storage() const {
             return std::visit(
                 [](const auto& storage) {
@@ -65,6 +67,7 @@ namespace strata::detail {
             );
         }
 
+        // Explicit column size by adding Nothing values
         void resize_storage(std::size_t new_size) {
             std::visit(
                 [new_size](auto& storage) {
@@ -74,8 +77,63 @@ namespace strata::detail {
             );
         }
 
+        // Get Storage of current column
         const Storage& get_storage() const {
             return this->column_storage_;
         }
+
+        Str value_as_string(std::size_t position) const {
+            return std::visit(
+                [position](const auto& storage) -> Str {
+                    const auto& value = storage.at(position);
+
+                    if (!value.has_value()) {
+                        return "Nothing";
+                    }
+
+                    std::ostringstream stream;
+                    stream << std::boolalpha << value.value();
+
+                    return stream.str();
+                },
+                this->column_storage_
+            );
+        }
+
+        Str type_of_column_as_string() const {
+            switch (this->type_of_column()) {
+                case ValueType::Int:
+                    return "Int";
+
+                case ValueType::Float:
+                    return "Float";
+
+                case ValueType::Str:
+                    return "Str";
+
+                case ValueType::Bool:
+                    return "Bool";
+            }
+
+            throw std::logic_error("Unsupported column value type");
+        }
+
+        std::size_t count_missing() const {
+            return std::visit(
+                [](const auto& storage) -> std::size_t {
+                    std::size_t counter{};
+
+                    for (const auto& value : storage) {
+                        if (!value.has_value()) {
+                            ++counter;
+                        }
+                    }
+
+                    return counter;
+                },
+                this->column_storage_
+            );
+        }
+
     };
 }
