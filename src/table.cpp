@@ -574,58 +574,51 @@ namespace strata {
         }
     }
 
+    namespace {
+        // Neumaier summation keeps the low-order part lost on each addition.
+        template <typename StorageT>
+        Float accumulate_values(const StorageT& data, bool average) {
+            long double total = 0;
+            long double correction = 0;
+            std::size_t count = 0;
+
+            for (const auto& cell : data) {
+                if (!cell) continue;
+
+                const long double x = *cell;
+                const long double next = total + x;
+                if (std::isfinite(next)) {
+                    correction += std::abs(total) >= std::abs(x)
+                        ? (total - next) + x
+                        : (x - next) + total;
+                }
+                total = next;
+                ++count;
+            }
+
+            if (count == 0) {
+                throw std::domain_error(average
+                    ? "Cannot calculate mean without numeric values."
+                    : "Cannot calculate sum without numeric values.");
+            }
+
+            const long double result = total + correction;
+            return static_cast<Float>(average ? result / count : result);
+        }
+    }
+
     Float Table::mean(const Str& column_name) const {
         const auto& column = this->find_column(column_name);
-
-        return aggregate_numeric(
-            column.get_storage(),
-            [](const auto& data) -> Float {
-                long double sum = 0;
-                std::size_t count = 0;
-
-                for (const auto& value : data) {
-                    if (value.has_value()) {
-                        sum += value.value();
-                        ++count;
-                    }
-                }
-
-                if (count == 0) {
-                    throw std::domain_error(
-                        "Cannot calculate mean without numeric values."
-                    );
-                }
-
-                return static_cast<Float>(sum / count);
-            }
-        );
+        return aggregate_numeric(column.get_storage(), [](const auto& data) {
+            return accumulate_values(data, true);
+        });
     }
 
     Float Table::sum(const Str& column_name) const {
         const auto& column = this->find_column(column_name);
-
-        return aggregate_numeric(
-            column.get_storage(),
-            [](const auto& data) -> Float {
-                long double sum = 0;
-                bool has_values = false;
-
-                for (const auto& value : data) {
-                    if (value.has_value()) {
-                        sum += value.value();
-                        has_values = true;
-                    }
-                }
-
-                if (!has_values) {
-                    throw std::domain_error(
-                        "Cannot calculate sum without numeric values."
-                    );
-                }
-
-                return static_cast<Float>(sum);
-            }
-        );
+        return aggregate_numeric(column.get_storage(), [](const auto& data) {
+            return accumulate_values(data, false);
+        });
     }
 
     Float Table::min(const Str& column_name) const {
