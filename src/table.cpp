@@ -14,9 +14,42 @@
 #include <iomanip>
 #include <string>
 #include <sstream>
+#include <charconv>
+#include <cmath>
+#include <system_error>
+#include <type_traits>
+#include <unordered_set>
 
 
 namespace strata {
+    namespace {
+
+        template <typename Operation>
+        Float aggregate_numeric(
+            const detail::Storage& storage,
+            Operation operation
+        ) {
+            return std::visit(
+                [&operation](const auto& data) -> Float {
+                    using T = std::decay_t<decltype(data)>;
+
+                    if constexpr (
+                        std::is_same_v<T, StorageInt> ||
+                        std::is_same_v<T, StorageFloat>
+                    ) {
+                        return operation(data);
+                    }
+                    else {
+                        throw std::invalid_argument(
+                            "Mathematical operations require a numeric column."
+                        );
+                    }
+                },
+                storage
+            );
+        }
+
+    }
 
     Table::Table(const Str& table_name)
         : table_name_(table_name) {
@@ -135,6 +168,18 @@ namespace strata {
                 "Column does not exist: " + column_name
             );
         }
+        return *it->second;
+    }
+
+    detail::Column& Table::find_column(const Str& column_name) {
+        const auto it = this->table_columns_index_.find(column_name);
+
+        if (it == this->table_columns_index_.end()) {
+            throw std::out_of_range(
+                "Column does not exist: " + column_name
+            );
+        }
+
         return *it->second;
     }
 
@@ -426,4 +471,352 @@ namespace strata {
             static_cast<std::streamsize>(text.size())
         );
     }
+
+    // Type conversion
+    void Table::cast_column(
+        const Str& column_name,
+        ValueType target_type,
+        ErrorPolicy errors
+    ) {
+        detail::Column& column = this->find_column(column_name);
+
+        if (column.type_of_column() == target_type) {
+            return;
+        }
+
+        if (column.type_of_column() != ValueType::Str) {
+            throw std::invalid_argument(
+                "Only string columns can currently be converted."
+            );
+        }
+
+        const auto& source = std::get<StorageStr>(column.get_storage());
+
+        const auto convert = [&](auto result) {
+            using StorageT = decltype(result);
+            using T = typename StorageT::value_type::value_type;
+
+            result.reserve(source.size());
+
+            for (std::size_t i = 0; i < source.size(); ++i) {
+                const auto& cell = source[i];
+
+                if (!cell.has_value()) {
+                    result.push_back(Nothing);
+                    continue;
+                }
+
+                const Str& text = cell.value();
+
+                T value{};
+                bool valid = false;
+
+                if constexpr (std::is_same_v<T, Bool>) {
+                    if (text == "true" || text == "1") {
+                        value = true;
+                        valid = true;
+                    }
+                    else if (text == "false" || text == "0") {
+                        value = false;
+                        valid = true;
+                    }
+                }
+                else {
+                    const char* begin = text.data();
+                    const char* end = begin + text.size();
+
+                    const auto parsed =
+                        std::from_chars(begin, end, value);
+
+                    valid = parsed.ec == std::errc{}
+                         && parsed.ptr == end;
+
+                    if constexpr (std::is_same_v<T, Float>) {
+                        valid = valid && std::isfinite(value);
+                    }
+                }
+
+                if (valid) {
+                    result.push_back(value);
+                }
+                else if (errors == ErrorPolicy::Coerce) {
+                    result.push_back(Nothing);
+                }
+                else {
+                    throw std::invalid_argument(
+                        "Cannot convert value in column '" +
+                        column_name +
+                        "' at position " + std::to_string(i)
+                    );
+                }
+            }
+
+            column.replace_storage(std::move(result));
+        };
+
+        switch (target_type) {
+            case ValueType::Int:
+                convert(StorageInt{});
+                break;
+
+            case ValueType::Float:
+                convert(StorageFloat{});
+                break;
+
+            case ValueType::Bool:
+                convert(StorageBool{});
+                break;
+
+            default:
+                throw std::invalid_argument(
+                    "Unsupported target type."
+                );
+        }
+    }
+
+    Float Table::mean(const Str& column_name) const {
+        const auto& column = this->find_column(column_name);
+
+        return aggregate_numeric(
+            column.get_storage(),
+            [](const auto& data) -> Float {
+                long double sum = 0;
+                std::size_t count = 0;
+
+                for (const auto& value : data) {
+                    if (value.has_value()) {
+                        sum += value.value();
+                        ++count;
+                    }
+                }
+
+                if (count == 0) {
+                    throw std::domain_error(
+                        "Cannot calculate mean without numeric values."
+                    );
+                }
+
+                return static_cast<Float>(sum / count);
+            }
+        );
+    }
+
+    Float Table::sum(const Str& column_name) const {
+        const auto& column = this->find_column(column_name);
+
+        return aggregate_numeric(
+            column.get_storage(),
+            [](const auto& data) -> Float {
+                long double sum = 0;
+                bool has_values = false;
+
+                for (const auto& value : data) {
+                    if (value.has_value()) {
+                        sum += value.value();
+                        has_values = true;
+                    }
+                }
+
+                if (!has_values) {
+                    throw std::domain_error(
+                        "Cannot calculate sum without numeric values."
+                    );
+                }
+
+                return static_cast<Float>(sum);
+            }
+        );
+    }
+
+    Float Table::min(const Str& column_name) const {
+        const auto& column = this->find_column(column_name);
+
+        return aggregate_numeric(
+            column.get_storage(),
+            [](const auto& data) -> Float {
+                using T = typename std::decay_t<
+                    decltype(data)
+                >::value_type::value_type;
+
+                std::optional<T> minimum;
+
+                for (const auto& value : data) {
+                    if (!value.has_value()) {
+                        continue;
+                    }
+
+                    if (!minimum.has_value() || *value < *minimum) {
+                        minimum = *value;
+                    }
+                }
+
+                if (!minimum.has_value()) {
+                    throw std::domain_error(
+                        "Cannot calculate minimum without numeric values."
+                    );
+                }
+
+                return static_cast<Float>(*minimum);
+            }
+        );
+    }
+
+    Float Table::max(const Str& column_name) const {
+        const auto& column = this->find_column(column_name);
+
+        return aggregate_numeric(
+            column.get_storage(),
+            [](const auto& data) -> Float {
+                using T = typename std::decay_t<
+                    decltype(data)
+                >::value_type::value_type;
+
+                std::optional<T> maximum;
+
+                for (const auto& value : data) {
+                    if (!value.has_value()) {
+                        continue;
+                    }
+
+                    if (!maximum.has_value() || *value > *maximum) {
+                        maximum = *value;
+                    }
+                }
+
+                if (!maximum.has_value()) {
+                    throw std::domain_error(
+                        "Cannot calculate maximum without numeric values."
+                    );
+                }
+
+                return static_cast<Float>(*maximum);
+            }
+        );
+    }
+
+    void Table::rename_table(const Str& new_name) {
+        this->table_name_ = new_name;
+    }
+
+    void Table::rename_column(
+        const Str& old_name,
+        const Str& new_name
+    ) {
+        auto& column = this->find_column(old_name);
+
+        if (old_name == new_name) {
+            return;
+        }
+
+        if (new_name.find_first_not_of(" \t\r\n") == Str::npos) {
+            throw std::invalid_argument(
+                "Column name cannot be empty."
+            );
+        }
+
+        if (this->table_columns_index_.count(new_name) != 0) {
+            throw std::invalid_argument(
+                "Column already exists: " + new_name
+            );
+        }
+
+        Str prepared_name = new_name;
+
+        this->table_columns_index_.emplace(new_name, &column);
+        this->table_columns_index_.erase(old_name);
+
+        column.rename(std::move(prepared_name));
+    }
+
+    void Table::drop_columns(
+        const std::vector<Str>& column_names
+    ) {
+        std::unordered_set<Str> names;
+
+        // Validate all names before modifying the table
+        for (const auto& name : column_names) {
+            this->find_column(name);
+            names.insert(name);
+        }
+
+        // Remove entries from the column index
+        for (const auto& name : names) {
+            this->table_columns_index_.erase(name);
+        }
+
+        // Remove columns and release their resources
+        this->table_columns_.erase(
+            std::remove_if(
+                this->table_columns_.begin(),
+                this->table_columns_.end(),
+                [&names](const auto& column) {
+                    return names.count(column->get_name()) != 0;
+                }
+            ),
+            this->table_columns_.end()
+        );
+    }
+
+    Table Table::select(
+        const std::vector<Str>& column_names
+    ) const {
+        Table result(this->table_name_);
+
+        for (const auto& name : column_names) {
+            const auto& column = this->find_column(name);
+
+            auto new_column = std::make_unique<detail::Column>(
+                column.get_name(),
+                column.get_storage()
+            );
+
+            result.add_column_impl(std::move(new_column));
+        }
+
+        return result;
+    }
+
+    Table Table::select_rows(
+        const std::vector<std::size_t>& positions
+    ) const {
+        Table result(this->table_name_);
+
+        const std::size_t row_count =
+            this->table_columns_.empty()
+            ? 0
+            : this->table_columns_.front()->size_storage();
+
+        for (const auto position : positions) {
+            if (position >= row_count) {
+                throw std::out_of_range(
+                    "Row position out of range: " +
+                    std::to_string(position)
+                );
+            }
+        }
+
+        for (const auto& column : this->table_columns_) {
+            std::visit(
+                [&](const auto& storage) {
+                    using StorageT =
+                        std::decay_t<decltype(storage)>;
+
+                    StorageT selected;
+                    selected.reserve(positions.size());
+
+                    for (const auto position : positions) {
+                        selected.push_back(storage[position]);
+                    }
+
+                    result.add_column(column->get_name(), selected);
+                },
+                column->get_storage()
+            );
+        }
+
+        return result;
+    }
+
+
+
 }

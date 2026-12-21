@@ -5,7 +5,6 @@
 #include <memory>
 #include <vector>
 #include <unordered_map>
-#include <sstream>
 
 
 namespace strata::detail {
@@ -25,6 +24,7 @@ namespace strata {
 
         void add_column_impl(std::unique_ptr<detail::Column> column);
         const detail::Column& find_column(const Str& column_name) const;
+        detail::Column& find_column(const Str& column_name);
 
     public:
         explicit Table(const Str& table_name);
@@ -53,5 +53,28 @@ namespace strata {
         void show() const;
 
         void info() const;
+
+        void to_csv(const Str& path, bool overwrite = false) const;
+
+        void cast_column(
+            const Str& column_name,
+            ValueType target_type,
+            ErrorPolicy errors = ErrorPolicy::Raise
+        );
+
+        // Mathematical operations
+        Float min(const Str& column_name) const;
+        Float max(const Str& column_name) const;
+        Float mean(const Str& column_name) const;
+        Float sum(const Str& column_name) const;
+
+        // Table modification
+        void rename_table(const Str& new_name);
+        void rename_column(const Str& old_name, const Str& new_name);
+        void drop_columns(const std::vector<Str>& column_names);
+
+        // Table selection
+        Table select(const std::vector<Str>& column_names) const;
+        Table select_rows(const std::vector<std::size_t>& positions) const;
     };
 }

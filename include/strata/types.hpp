@@ -30,4 +30,9 @@ namespace strata {
         Str,
         Bool
     };
+
+    enum class ErrorPolicy {
+        Raise,
+        Coerce
+    };
 }

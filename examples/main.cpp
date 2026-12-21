@@ -1,42 +1,39 @@
-#include "strata/types.hpp"
 #include <strata/strata.hpp>
-using namespace strata;
-using namespace std;
 
-#include <cassert>
-#include <utility>
-
-
-#include <strata/strata.hpp>
 #include <iostream>
-#include <iomanip>
-#include <cassert>
 
 int main() {
-    strata::Table table("Test");
+    strata::Table students = strata::read_csv("./examples/students.csv");
 
-    strata::StorageInt data(11, strata::Nothing);
+    students.cast_column("Age", strata::ValueType::Int);
+    students.cast_column("Score", strata::ValueType::Float);
+    students.cast_column("Active", strata::ValueType::Bool);
 
-    data[0] = 42;
-    data[10] = 0;
+    students.rename_table("Students");
 
-    table.add_column("Numbers", data);
+    students.show();
 
-    // Configure the output stream
-    std::cout << std::hex
-              << std::setfill('*')
-              << std::setw(7);
+    // Select columns
+    auto subset = students.select({"Name", "Age", "Score"});
 
-    const auto flags = std::cout.flags();
-    const auto fill = std::cout.fill();
-    const auto width = std::cout.width();
+    subset.rename_table("Selected students");
+    subset.rename_column("Score", "Grade");
 
-    table.info();
+    subset.show();
 
-    // Verify that formatting has not changed
-    assert(std::cout.flags() == flags);
-    assert(std::cout.fill() == fill);
-    assert(std::cout.width() == width);
+    // Select rows
+    auto result = subset.select_rows({0, 2, 3});
+
+    result.rename_table("Final results");
+    result.drop_columns({"Age"});
+
+    result.show();
+    result.info();
+
+    result.to_csv("results.csv", true);
+
+    // Original table remains unchanged
+    students.show();
 
     return 0;
 }

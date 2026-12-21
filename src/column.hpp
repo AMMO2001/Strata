@@ -135,5 +135,14 @@ namespace strata::detail {
             );
         }
 
+        void replace_storage(Storage new_storage) noexcept {
+            this->column_storage_ = std::move(new_storage);
+        }
+
+        void rename(Str new_name) noexcept {
+            this->column_name_ = std::move(new_name);
+        }
+
     };
+
 }

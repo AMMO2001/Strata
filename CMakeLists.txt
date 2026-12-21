@@ -9,6 +9,8 @@ project(Strata
 add_library(strata
     src/about.cpp
     src/table.cpp
+    src/csv.cpp
+    src/csv_reader.cpp
 )
 
 target_include_directories(strata
