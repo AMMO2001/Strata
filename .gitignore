@@ -19,3 +19,14 @@ __pycache__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Local development notes
+/CURRENT_ISSUES.md
+/FUTURE_IDEAS.md
+
+# Generated demonstration files
+/results.csv
+/students_copy.csv
+
+# Temporary patches
+/*.patch
